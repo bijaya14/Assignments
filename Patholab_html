@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pathology Operations Web App</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+
+  <header>
+    <div>
+      <span class="eyebrow">PATHOLOGY & DIAGNOSTICS WORKFLOW</span>
+      <h1>Pathology Sample, Validation & Home Collection Hub</h1>
+      <p>Barcode/QR Tracking • Pre-Release Report Checks • Zone Home Collection</p>
+    </div>
+    <span class="live">● MySQL Connected</span>
+  </header>
+
+  <main>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="messages">
+          {% for category, message in messages %}
+            <div class="{{ category }}">{{ message }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    <section class="stats">
+      <article>
+        <small>Tracked Samples</small>
+        <strong>{{ stats.total_samples }}</strong>
+      </article>
+      <article>
+        <small>Active AI / Validation Flags</small>
+        <strong>{{ stats.ai_alerts }}</strong>
+      </article>
+      <article>
+        <small>Pending Staff Sign-Off</small>
+        <strong>{{ stats.pending_validation }}</strong>
+      </article>
+      <article>
+        <small>Home Collection Bookings</small>
+        <strong>{{ stats.home_collections }}</strong>
+      </article>
+    </section>
+
+    <div class="grid">
+      <section class="panel">
+        <h2>1. Sample Registration (Barcode / QR)</h2>
+        <form action="/register-sample" method="POST">
+          <div class="two">
+            <label>Patient Name
+              <input type="text" name="patient_name" placeholder="e.g. Kavita Rao" required />
+            </label>
+            <label>Phone Number
+              <input type="text" name="phone" placeholder="+91-98XXXXXXXX" required />
+            </label>
+          </div>
+          <div class="two">
+            <label>Test Type
+              <select name="test_type">
+                <option value="CBC">CBC (Hematology)</option>
+                <option value="Serum Potassium">Serum Potassium (Biochemistry)</option>
+                <option value="HbA1c">HbA1c (Biochemistry)</option>
+                <option value="Lipid Profile">Lipid Profile (Biochemistry)</option>
+                <option value="Blood Culture">Blood Culture (Microbiology)</option>
+              </select>
+            </label>
+            <label>Initial Station / Bench
+              <select name="current_bench">
+                <option value="Collection Hub">Collection Hub</option>
+                <option value="Hematology">Hematology</option>
+                <option value="Biochemistry">Biochemistry</option>
+                <option value="Microbiology">Microbiology</option>
+              </select>
+            </label>
+          </div>
+          <label>Previous Result Value (Optional — for Delta Check)
+            <input type="number" step="0.01" name="prev_value" placeholder="e.g. 13.5" />
+          </label>
+          <button type="submit">Register Sample & Generate ID</button>
+        </form>
+      </section>
+
+      <section class="panel">
+        <h2>3. Home Sample Collection Booking</h2>
+        <form action="/book-home-collection" method="POST">
+          <div class="two">
+            <label>Patient Name
+              <input type="text" name="patient_name" placeholder="e.g. Suresh Verma" required />
+            </label>
+            <label>Phone Number
+              <input type="text" name="phone" placeholder="+91-98XXXXXXXX" required />
+            </label>
+          </div>
+          <div class="two">
+            <label>Geographic Zone
+              <select name="zone">
+                <option value="North">North</option>
+                <option value="South">South</option>
+                <option value="East">East</option>
+                <option value="West">West</option>
+              </select>
+            </label>
+            <label>Test Type
+              <select name="test_type">
+                <option value="CBC">CBC</option>
+                <option value="HbA1c">HbA1c</option>
+                <option value="Lipid Profile">Lipid Profile</option>
+                <option value="Serum Potassium">Serum Potassium</option>
+              </select>
+            </label>
+          </div>
+          <label>Address
+            <input type="text" name="address" placeholder="House/Flat, Street, Area" required />
+          </label>
+          <button type="submit">Assign Technician & Predict ETA</button>
+        </form>
+      </section>
+    </div>
+
+    <section class="panel">
+      <h2>2. Laboratory Report Entry & Pre-Approval Validation</h2>
+      <form action="/submit-result" method="POST">
+        <div class="two">
+          <label>Sample Barcode
+            <select name="sample_id" required>
+              {% for s in samples %}
+                <option value="{{ s.id }}">{{ s.barcode }} — {{ s.patient_name }} ({{ s.test_type }})</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Result Value
+            <input type="number" step="0.01" name="result_value" placeholder="e.g. 6.4" required />
+          </label>
+        </div>
+        <label>Technician Notes
+          <input type="text" name="tech_notes" placeholder="e.g. QC passed, non-hemolyzed" required />
+          <span class="hint">Checked for completeness, critical thresholds, prior-value shifts, and consistency before approval.</span>
+        </label>
+        <button type="submit">Save Result & Validate</button>
+      </form>
+    </section>
+
+    <section class="panel">
+      <h2>Sample Tracking & Report Validation Queue</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>QR / Barcode</th>
+              <th>Patient & Test</th>
+              <th>Scan Stage & Bench</th>
+              <th>Delay & Routing Status</th>
+              <th>Validation Check</th>
+              <th>Staff Approval & Alert</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for s in samples %}
+            <tr>
+              <td>
+                <img src="https://api.qrserver.com/v1/create-qr-code/?size=40x40&data={{ s.barcode }}" alt="QR code for {{ s.barcode }}" style="vertical-align:middle; margin-right:6px;" />
+                <strong>{{ s.barcode }}</strong>
+              </td>
+              <td>
+                <strong>{{ s.patient_name }}</strong><br />
+                <span class="hint">{{ s.test_type }} • {{ s.phone }}</span>
+              </td>
+              <td>
+                <form class="inline" action="/update-tracking/{{ s.id }}" method="POST">
+                  <select name="status">
+                    <option {% if s.status == 'Collected' %}selected{% endif %}>Collected</option>
+                    <option {% if s.status == 'In Transit' %}selected{% endif %}>In Transit</option>
+                    <option {% if s.status == 'Lab Processing' %}selected{% endif %}>Lab Processing</option>
+                    <option {% if s.status == 'Reported' %}selected{% endif %}>Reported</option>
+                  </select>
+                  <select name="current_bench">
+                    <option {% if s.current_bench == 'Collection Hub' %}selected{% endif %}>Collection Hub</option>
+                    <option {% if s.current_bench == 'Hematology' %}selected{% endif %}>Hematology</option>
+                    <option {% if s.current_bench == 'Biochemistry' %}selected{% endif %}>Biochemistry</option>
+                    <option {% if s.current_bench == 'Microbiology' %}selected{% endif %}>Microbiology</option>
+                  </select>
+                  <button type="submit" class="smallbtn">Scan</button>
+                </form>
+              </td>
+              <td><span class="pill">{{ s.tracking_ai }}</span></td>
+              <td>
+                {% if s.result_value is not none %}
+                  <strong>{{ s.result_value }}</strong>
+                  <span class="hint">(Prev: {{ s.prev_value if s.prev_value is not none else 'N/A' }})</span><br />
+                {% endif %}
+                <span class="pill">{{ s.validation_ai }}</span>
+              </td>
+              <td>
+                {% if s.report_approved %}
+                  <span class="pill">Approved & Notified</span>
+                {% elif s.result_value is not none %}
+                  <form action="/approve-report/{{ s.id }}" method="POST">
+                    <button type="submit" class="smallbtn">Approve & Notify</button>
+                  </form>
+                {% else %}
+                  <span class="hint">Awaiting Result</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Home Sample Collection Schedule</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Patient</th>
+              <th>Zone & Address</th>
+              <th>Test</th>
+              <th>Technician</th>
+              <th>Predicted ETA</th>
+              <th>Handoff</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for b in bookings %}
+            <tr>
+              <td><strong>{{ b.patient_name }}</strong><br /><span class="hint">{{ b.phone }}</span></td>
+              <td><span class="pill">{{ b.zone }}</span> {{ b.address }}</td>
+              <td>{{ b.test_type }}</td>
+              <td>{{ b.assigned_tech }}</td>
+              <td>{{ b.predicted_eta }}</td>
+              <td>
+                {% if b.booking_status != 'Collected' %}
+                  <form action="/convert-booking/{{ b.id }}" method="POST">
+                    <button type="submit" class="smallbtn">Collect & Create Barcode</button>
+                  </form>
+                {% else %}
+                  <span class="pill">Collected (In Transit)</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <p class="disclaimer">Decision-support prototype for laboratory workflow demonstration; final report release requires authorized staff verification.</p>
+  </main>
+
+</body>
+</html>

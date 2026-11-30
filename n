@@ -1,0 +1,16 @@
+from sklearn.ensemble import RandomForestRegressor
+
+model = RandomForestRegressor(
+    n_estimators=100,
+    random_state=42
+)
+
+X = training_data[
+    ["distance", "sample_type", "workload", "hour"]
+]
+
+y = training_data["processing_time"]
+
+model.fit(X, y)
+
+predictions = model.predict(X)
